@@ -65,6 +65,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       'x-smart-route-latency-ms',
       'x-smart-route-fallback-tier',
       'x-smart-route-score',
+      'x-smart-route-capabilities',
+      'x-rust-executed-model',
+      'x-rust-executed-provider',
+      'x-rust-upstream-latency-ms',
+      'x-rust-fallback-used',
+      'x-rust-circuit-state',
     ],
   });
 
@@ -121,7 +127,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerRulesRoutes(app, rulesService);
   registerMatrixRoutes(app, matrixService);
   registerWeightsRoutes(app, weightsService);
-  registerFallbackRoutes(app, systemService);
+  registerFallbackRoutes(app, systemService, cache);
   registerSystemRoutes(app, systemService);
   registerCompletionsRoutes(app, { db: dbConn.db, cache, metrics });
 

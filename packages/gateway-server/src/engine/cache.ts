@@ -55,6 +55,15 @@ export interface SmartRouteSnapshot {
   readonly classifierConfig: ClassifierConfig;
 }
 
+function maskSecret(raw: string | null): string | null {
+  if (!raw || raw.trim() === '') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length <= 6) {
+    return `${trimmed.slice(0, 2)}***`;
+  }
+  return `${trimmed.slice(0, 4)}****${trimmed.slice(-4)}`;
+}
+
 export function inferScope(teamId: string | null, userId: string | null): RuleScope {
   if (userId) return 'user';
   if (teamId) return 'team';
@@ -128,6 +137,7 @@ export class SmartRouteCache {
       this.db
         .select({
           modelName: routingModels.modelName,
+          upstreamModel: routingModels.upstreamModel,
           providerCode: routingModels.providerCode,
           providerName: routingModels.providerName,
           displayName: routingModels.displayName,
@@ -136,6 +146,21 @@ export class SmartRouteCache {
           avgLatencyMs: routingModels.avgLatencyMs,
           inputPricePer1k: routingModels.inputPricePer1k,
           outputPricePer1k: routingModels.outputPricePer1k,
+          baseUrl: routingModels.baseUrl,
+          apiKey: routingModels.apiKey,
+          protocol: routingModels.protocol,
+          fallbackBaseUrl: routingModels.fallbackBaseUrl,
+          fallbackUpstreamModel: routingModels.fallbackUpstreamModel,
+          noProxy: routingModels.noProxy,
+          supportsVision: routingModels.supportsVision,
+          supportsStream: routingModels.supportsStream,
+          timeoutMs: routingModels.timeoutMs,
+          maxRetries: routingModels.maxRetries,
+          rpmLimit: routingModels.rpmLimit,
+          circuitState: routingModels.circuitState,
+          consecutiveFailures: routingModels.consecutiveFailures,
+          lastHealthCheckAt: routingModels.lastHealthCheckAt,
+          lastError: routingModels.lastError,
           isHealthy: routingModels.isHealthy,
           isActive: routingModels.isActive,
         })
@@ -223,6 +248,7 @@ export class SmartRouteCache {
 
     const models: RoutingModel[] = modelRows.map((m) => ({
       modelName: m.modelName,
+      upstreamModel: m.upstreamModel ?? m.modelName,
       providerCode: m.providerCode,
       providerName: m.providerName,
       displayName: m.displayName,
@@ -231,8 +257,25 @@ export class SmartRouteCache {
       avgLatencyMs: m.avgLatencyMs,
       inputPricePer1k: Number(m.inputPricePer1k),
       outputPricePer1k: Number(m.outputPricePer1k),
+      baseUrl: m.baseUrl,
+      apiKeyMasked: maskSecret(m.apiKey),
+      hasApiKey: Boolean(m.apiKey && m.apiKey.trim() !== ''),
+      protocol: m.protocol,
+      fallbackBaseUrl: m.fallbackBaseUrl,
+      fallbackUpstreamModel: m.fallbackUpstreamModel,
+      noProxy: m.noProxy,
+      supportsVision: m.supportsVision,
+      supportsStream: m.supportsStream,
+      timeoutMs: m.timeoutMs,
+      maxRetries: m.maxRetries,
+      rpmLimit: m.rpmLimit,
+      circuitState: m.circuitState,
+      consecutiveFailures: m.consecutiveFailures,
+      lastHealthCheckAt: m.lastHealthCheckAt ? m.lastHealthCheckAt.toISOString() : null,
+      lastError: m.lastError,
       isHealthy: m.isHealthy,
       isActive: m.isActive,
+      isLiveConfigured: Boolean(m.baseUrl && m.baseUrl.trim() !== ''),
     }));
 
     const capabilityScores = new Map<string, Map<string, number>>();

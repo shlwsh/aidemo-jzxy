@@ -206,10 +206,21 @@ export const ChatMessageSchema = z.object({
   content: z.union([
     z.string(),
     z.array(
-      z.object({
-        type: z.string(),
-        text: z.string().optional(),
-      }),
+      z
+        .object({
+          type: z.string(),
+          text: z.string().optional(),
+          image_url: z
+            .union([
+              z.string(),
+              z.object({
+                url: z.string(),
+                detail: z.string().optional(),
+              }),
+            ])
+            .optional(),
+        })
+        .passthrough(),
     ),
   ]),
 });
@@ -222,6 +233,7 @@ export const ChatCompletionRequestSchema = z.object({
   response_format: z.object({ type: z.string() }).optional(),
   temperature: z.number().min(0).max(2).optional(),
   max_tokens: z.number().int().positive().optional(),
+  live_only: z.boolean().optional(),
 });
 
 export const SimulateRouteSchema = z.object({
@@ -238,4 +250,5 @@ export const SimulateRouteSchema = z.object({
   requireJson: z.boolean().optional().default(false),
   simulatedFailedModels: z.array(z.string()).optional().default([]),
   simulatedFailedProviders: z.array(z.string()).optional().default([]),
+  liveOnly: z.boolean().optional().default(false),
 });

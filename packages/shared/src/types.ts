@@ -74,6 +74,7 @@ export interface RoutingRule {
 
 export interface RoutingModel {
   readonly modelName: string;
+  readonly upstreamModel?: string;
   readonly providerCode: string;
   readonly providerName: string;
   readonly displayName: string;
@@ -82,8 +83,25 @@ export interface RoutingModel {
   readonly avgLatencyMs: number;
   readonly inputPricePer1k: number;
   readonly outputPricePer1k: number;
+  readonly baseUrl?: string | null;
+  readonly apiKeyMasked?: string | null;
+  readonly hasApiKey?: boolean;
+  readonly protocol?: string;
+  readonly fallbackBaseUrl?: string | null;
+  readonly fallbackUpstreamModel?: string | null;
+  readonly noProxy?: boolean;
+  readonly supportsVision?: boolean;
+  readonly supportsStream?: boolean;
+  readonly timeoutMs?: number;
+  readonly maxRetries?: number;
+  readonly rpmLimit?: number;
+  readonly circuitState?: string;
+  readonly consecutiveFailures?: number;
+  readonly lastHealthCheckAt?: string | null;
+  readonly lastError?: string | null;
   readonly isHealthy: boolean;
   readonly isActive: boolean;
+  readonly isLiveConfigured?: boolean;
 }
 
 export interface CapabilityDimension {
@@ -177,9 +195,15 @@ export interface ClassifierConfig {
   readonly mathKeywords: readonly string[];
 }
 
+export interface ChatContentBlock {
+  readonly type: string;
+  readonly text?: string;
+  readonly image_url?: string | { readonly url: string; readonly detail?: string };
+}
+
 export interface ChatMessage {
   readonly role: 'system' | 'user' | 'assistant' | 'tool';
-  readonly content: string | readonly { readonly type: string; readonly text?: string }[];
+  readonly content: string | readonly ChatContentBlock[];
 }
 
 export interface RoutingRequestContext {

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useRoutingStore } from '@/stores/routing';
 
 const route = useRoute();
 const router = useRouter();
 const store = useRoutingStore();
+
+const isRoutingSection = computed(() => route.path.startsWith('/routing'));
+const liveModelCount = computed(() => store.models.filter((m) => m.isLiveConfigured).length);
 
 const subTabs = [
   { path: '/routing/rules', label: '路由规则管理' },
@@ -29,22 +32,40 @@ onMounted(() => {
         <span class="brand-title">AI 网关控制台</span>
       </div>
       <nav class="main-nav">
-        <span class="nav-item muted">总览</span>
-        <span class="nav-item muted">模型 ({{ store.models.length || 6 }})</span>
-        <span class="nav-item muted">应用</span>
-        <span class="nav-item muted">模型日志</span>
-        <span class="nav-item muted">计费配置</span>
-        <span class="nav-item active">智能路由</span>
+        <button
+          type="button"
+          class="nav-item nav-btn"
+          :class="{ active: route.path === '/chat' }"
+          @click="router.push('/chat')"
+        >
+          智能对话
+        </button>
+        <button
+          type="button"
+          class="nav-item nav-btn"
+          :class="{ active: route.path === '/models' }"
+          @click="router.push('/models')"
+        >
+          模型管理 ({{ liveModelCount }}/{{ store.models.length || 6 }})
+        </button>
+        <button
+          type="button"
+          class="nav-item nav-btn"
+          :class="{ active: isRoutingSection }"
+          @click="router.push('/routing/rules')"
+        >
+          智能路由
+        </button>
       </nav>
       <div class="top-right">
         <a class="swagger-link" href="/gatewayApi/swagger-ui/" target="_blank" rel="noreferrer">
           OpenAPI 文档
         </a>
-        <span class="ts-badge">TS Full-Stack</span>
+        <span class="ts-badge">Rust + TS Gateway</span>
       </div>
     </header>
 
-    <div class="subbar">
+    <div v-if="isRoutingSection" class="subbar">
       <button
         v-for="tab in subTabs"
         :key="tab.path"
@@ -125,6 +146,18 @@ onMounted(() => {
   padding: 7px 14px;
   border-radius: 8px;
   color: var(--text-muted);
+}
+
+.nav-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+
+.nav-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .nav-item.active {

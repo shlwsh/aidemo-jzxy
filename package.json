@@ -7,6 +7,8 @@
     "build": "pnpm --filter @aidemo/shared build && pnpm --filter @aidemo/gateway-server build && pnpm --filter @aidemo/dashboard build",
     "typecheck": "pnpm --filter @aidemo/shared typecheck && pnpm --filter @aidemo/gateway-server typecheck && pnpm --filter @aidemo/dashboard typecheck",
     "db:migrate": "pnpm --filter @aidemo/gateway-server db:migrate",
+    "dev:rust": "cargo run -p llm-gateway",
+    "build:rust": "cargo build -p llm-gateway",
     "dev:server": "pnpm --filter @aidemo/gateway-server dev",
     "dev:dashboard": "pnpm --filter @aidemo/dashboard dev",
     "test": "pnpm --filter @aidemo/gateway-server test",
