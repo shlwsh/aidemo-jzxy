@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原型 02 - 能力矩阵管理 | AI 网关控制台</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#12131a;color:#e6e8f0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{height:56px;background:#161822;border-bottom:1px solid #262a3b;display:flex;align-items:center;padding:0 28px;gap:24px;flex-shrink:0}
+  .brand{font-weight:700;font-size:17px;color:#fff;margin-right:12px}
+  .nav{display:flex;gap:8px}
+  .nav a{color:#9ca3b8;text-decoration:none;padding:8px 14px;border-radius:8px;font-size:14px}
+  .nav a.active{background:#242736;color:#fff;font-weight:600}
+  .subnav{background:#151721;border-bottom:1px solid #232738;padding:0 28px;display:flex;gap:20px;flex-shrink:0}
+  .subnav a{color:#8f97ad;text-decoration:none;padding:12px 4px;font-size:13px;border-bottom:2px solid transparent}
+  .subnav a.active{color:#818cf8;border-bottom-color:#6366f1;font-weight:600}
+  .main{flex:1;overflow-y:auto;padding:28px 36px}
+  .header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}
+  .header h1{font-size:24px;color:#fff;margin-bottom:6px}
+  .header p{font-size:13px;color:#8e96ab}
+  .actions{display:flex;gap:10px}
+  .btn{background:#1c1f2e;color:#e2e8f0;border:1px solid #2f354b;padding:9px 16px;border-radius:8px;font-size:13px}
+  .btn-primary{background:#6366f1;color:#fff;border:none;padding:9px 18px;border-radius:8px;font-size:13px;font-weight:600}
+  .legend{display:flex;gap:18px;font-size:12px;color:#9ca3b8;margin-bottom:16px;align-items:center}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
+  .card{background:#171923;border:1px solid #25293a;border-radius:12px;overflow:hidden;margin-bottom:18px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{padding:12px 10px;color:#cbd5e1;background:#1b1e2b;border-bottom:1px solid #262b3d;text-align:center}
+  th:first-child{text-align:left;padding-left:18px}
+  td{padding:14px 10px;border-bottom:1px solid #222636;text-align:center;font-family:monospace}
+  td:first-child{text-align:left;padding-left:18px;color:#e6e8f0}
+  .tag-in{display:inline-block;margin-top:4px;font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(16,185,129,.16);color:#34d399;font-family:sans-serif}
+  .tag-cu{display:inline-block;margin-top:4px;font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(245,158,11,.16);color:#fbbf24;font-family:sans-serif}
+  .s-hi{color:#34d399;font-weight:700}
+  .s-mid{color:#fbbf24;font-weight:700}
+  .s-low{color:#f87171;font-weight:700}
+  .s-zero{color:#64748b}
+  .bar-wrap{display:inline-flex;align-items:center;gap:8px}
+  .bar{width:46px;height:6px;background:#262b3d;border-radius:3px;overflow:hidden}
+  .bar i{display:block;height:100%;background:#34d399}
+  .bar.mid i{background:#fbbf24}
+  .panel{padding:20px 24px;display:flex;justify-content:space-between;align-items:center}
+  .panel h3{font-size:15px;color:#fff;margin-bottom:10px}
+  .inputs{display:flex;gap:28px;align-items:center;font-size:13px;color:#cbd5e1}
+  .num-input{width:64px;background:#12141d;border:1px solid #2f354b;color:#fff;padding:6px 10px;border-radius:6px;text-align:center;margin:0 6px}
+  .hint{font-size:12px;color:#7c849b;margin-top:10px}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">AI 网关控制台</div>
+    <nav class="nav">
+      <a href="#">总览</a><a href="#">模型</a><a href="#">应用</a><a href="#">模型日志</a><a href="#">计费配置</a><a class="active" href="#">智能路由</a>
+    </nav>
+  </header>
+  <div class="subnav">
+    <a href="01-路由规则管理.html">路由规则管理</a>
+    <a class="active" href="02-能力矩阵管理.html">能力矩阵管理</a>
+    <a href="03-评分权重配置.html">评分权重配置</a>
+  </div>
+  <main class="main">
+    <div class="header">
+      <div><h1>能力矩阵管理</h1><p>配置模型在各能力维度上的评分（0~10），用于 Stage 2 智能过滤候选模型。</p></div>
+      <div class="actions"><button class="btn">+ 添加能力维度</button><button class="btn">批量导入</button><button class="btn-primary">刷新缓存</button></div>
+    </div>
+    <div class="legend">
+      <span>评分色标：</span>
+      <span><i class="dot" style="background:#34d399"></i>8~10 优秀</span>
+      <span><i class="dot" style="background:#fbbf24"></i>5~7 中等</span>
+      <span><i class="dot" style="background:#f87171"></i>1~4 较弱</span>
+      <span><i class="dot" style="background:#64748b"></i>0 不支持</span>
+    </div>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>模型</th>
+            <th>vision<br><span class="tag-in">内置</span></th>
+            <th>audio<br><span class="tag-in">内置</span></th>
+            <th>function_calling<br><span class="tag-in">内置</span></th>
+            <th>structured_output<br><span class="tag-in">内置</span></th>
+            <th>coding<br><span class="tag-in">内置</span></th>
+            <th>reasoning<br><span class="tag-in">内置</span></th>
+            <th>long_doc<br><span class="tag-in">内置</span></th>
+            <th>chat<br><span class="tag-in">内置</span></th>
+            <th>中文优化<br><span class="tag-cu">自定义</span></th>
+            <th>质量分</th>
+            <th>上下文窗口</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>claude-sonnet-4-20250514</td><td class="s-hi">10</td><td class="s-zero">0</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">10</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-mid">7</td><td><span class="bar-wrap"><span class="bar"><i style="width:92%"></i></span><span class="s-hi">92</span></span></td><td>200K</td></tr>
+          <tr><td>gpt-4o</td><td class="s-hi">10</td><td class="s-hi">8</td><td class="s-hi">10</td><td class="s-hi">10</td><td class="s-hi">9</td><td class="s-hi">8</td><td class="s-mid">7</td><td class="s-hi">9</td><td class="s-mid">6</td><td><span class="bar-wrap"><span class="bar"><i style="width:90%"></i></span><span class="s-hi">90</span></span></td><td>128K</td></tr>
+          <tr><td>gpt-4o-mini</td><td class="s-hi">8</td><td class="s-mid">6</td><td class="s-hi">8</td><td class="s-hi">8</td><td class="s-mid">7</td><td class="s-mid">6</td><td class="s-mid">7</td><td class="s-hi">8</td><td class="s-mid">5</td><td><span class="bar-wrap"><span class="bar mid"><i style="width:72%"></i></span><span class="s-mid">72</span></span></td><td>128K</td></tr>
+          <tr><td>gemini-2.5-pro</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">9</td><td class="s-hi">10</td><td class="s-hi">9</td><td class="s-mid">5</td><td><span class="bar-wrap"><span class="bar"><i style="width:91%"></i></span><span class="s-hi">91</span></span></td><td>1000K</td></tr>
+          <tr><td>deepseek-v3</td><td class="s-zero">0</td><td class="s-zero">0</td><td class="s-hi">8</td><td class="s-hi">8</td><td class="s-hi">9</td><td class="s-hi">8</td><td class="s-hi">8</td><td class="s-hi">9</td><td class="s-hi">9</td><td><span class="bar-wrap"><span class="bar"><i style="width:85%"></i></span><span class="s-hi">85</span></span></td><td>128K</td></tr>
+          <tr><td>grok-3-mini</td><td class="s-zero">0</td><td class="s-zero">0</td><td class="s-mid">7</td><td class="s-mid">7</td><td class="s-mid">7</td><td class="s-hi">8</td><td class="s-mid">7</td><td class="s-hi">8</td><td class="s-low">3</td><td><span class="bar-wrap"><span class="bar mid"><i style="width:70%"></i></span><span class="s-mid">70</span></span></td><td>128K</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card panel">
+      <div>
+        <h3>过滤阈值配置</h3>
+        <div class="inputs">
+          <label>全局能力过滤阈值：<input class="num-input" value="7" readonly>分</label>
+          <label>上下文窗口占用率警告：<input class="num-input" value="85" readonly>%</label>
+        </div>
+        <div class="hint">当模型在某能力维度评分低于阈值时，将被排除出候选模型池。</div>
+      </div>
+      <button class="btn-primary">保存配置</button>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "aidemo-jzxy-smart-route",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Gateway 智能路由系统 — 全栈 TypeScript 实现（Fastify + Drizzle ORM + PostgreSQL + Vue 3）",
+  "scripts": {
+    "build": "pnpm --filter @aidemo/shared build && pnpm --filter @aidemo/gateway-server build && pnpm --filter @aidemo/dashboard build",
+    "typecheck": "pnpm --filter @aidemo/shared typecheck && pnpm --filter @aidemo/gateway-server typecheck && pnpm --filter @aidemo/dashboard typecheck",
+    "db:migrate": "pnpm --filter @aidemo/gateway-server db:migrate",
+    "dev:server": "pnpm --filter @aidemo/gateway-server dev",
+    "dev:dashboard": "pnpm --filter @aidemo/dashboard dev",
+    "test": "pnpm --filter @aidemo/gateway-server test",
+    "test:e2e": "playwright test",
+    "bench": "pnpm --filter @aidemo/gateway-server bench"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "typescript": "^5.7.3"
+  }
+}

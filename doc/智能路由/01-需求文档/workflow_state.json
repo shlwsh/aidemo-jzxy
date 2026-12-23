@@ -1,0 +1,19 @@
+{
+  "current_phase": "done",
+  "requirements_name": "智能路由",
+  "base_dir": "doc",
+  "requirements_file": "doc/智能路由/01-需求文档/需求文档.md",
+  "proto_file": "doc/智能路由/02-原型设计/01-路由规则管理.html,doc/智能路由/02-原型设计/02-能力矩阵管理.html,doc/智能路由/02-原型设计/03-评分权重配置.html",
+  "task_summary_file": "doc/智能路由/03-任务详情/智能路由-任务汇总.md",
+  "task_details_dir": "doc/智能路由/03-任务详情/",
+  "has_frontend": true,
+  "stack": "TypeScript Full-Stack (Fastify + Drizzle ORM + PostgreSQL + Vue 3 + Vite + Pinia)",
+  "last_action": "完成全栈 TypeScript 需求详细设计、3 套 HTML 原型与 18 个任务拆分",
+  "last_action_time": "2026-12-23T22:45:00+08:00",
+  "history": [
+    { "phase": "requirements_generating", "action": "初始化智能路由需求与全栈 TS 详细设计方案", "time": "2026-12-23T22:40:00+08:00" },
+    { "phase": "requirements_confirmed", "action": "完成需求文档与数据库/API 详细设计", "time": "2026-12-23T22:42:00+08:00" },
+    { "phase": "proto_confirmed", "action": "完成 3 套静态 HTML 原型页面（规则/矩阵/权重）", "time": "2026-12-23T22:43:00+08:00" },
+    { "phase": "done", "action": "按 INVEST 原则拆分为 5 个 Epic / 18 个 TASK（94h）", "time": "2026-12-23T22:45:00+08:00" }
+  ]
+}

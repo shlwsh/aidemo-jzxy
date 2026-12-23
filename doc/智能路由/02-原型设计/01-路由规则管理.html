@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原型 01 - 路由规则管理 | AI 网关控制台</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#12131a;color:#e6e8f0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{height:56px;background:#161822;border-bottom:1px solid #262a3b;display:flex;align-items:center;padding:0 28px;gap:24px;flex-shrink:0}
+  .brand{font-weight:700;font-size:17px;color:#fff;margin-right:12px}
+  .nav{display:flex;gap:8px}
+  .nav a{color:#9ca3b8;text-decoration:none;padding:8px 14px;border-radius:8px;font-size:14px}
+  .nav a.active{background:#242736;color:#fff;font-weight:600}
+  .subnav{background:#151721;border-bottom:1px solid #232738;padding:0 28px;display:flex;gap:20px;flex-shrink:0}
+  .subnav a{color:#8f97ad;text-decoration:none;padding:12px 4px;font-size:13px;border-bottom:2px solid transparent}
+  .subnav a.active{color:#818cf8;border-bottom-color:#6366f1;font-weight:600}
+  .main{flex:1;overflow-y:auto;padding:28px 36px}
+  .header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px}
+  .header h1{font-size:24px;color:#fff;margin-bottom:6px}
+  .header p{font-size:13px;color:#8e96ab}
+  .btn-primary{background:#6366f1;color:#fff;border:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600}
+  .toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:12px}
+  .filters{display:flex;gap:8px;align-items:center}
+  .search{background:#181a24;border:1px solid #2a2f42;color:#e6e8f0;padding:8px 12px;border-radius:8px;width:220px;font-size:13px}
+  .pill{padding:7px 14px;border-radius:8px;background:#1b1e2b;color:#a0a8bd;font-size:13px;border:1px solid #282c3f}
+  .pill.active{background:#6366f1;color:#fff;border-color:#6366f1}
+  .card{background:#171923;border:1px solid #25293a;border-radius:12px;overflow:hidden}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;padding:14px 16px;color:#8c95ac;font-weight:500;background:#1b1e2b;border-bottom:1px solid #262b3d}
+  td{padding:16px;border-bottom:1px solid #222636;vertical-align:middle}
+  .prio{display:inline-flex;align-items:center;gap:8px}
+  .prio-box{width:28px;height:28px;border-radius:6px;background:#232738;display:inline-grid;place-items:center;font-weight:700;color:#fff}
+  .badge{display:inline-block;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600}
+  .b-team{background:rgba(245,158,11,.15);color:#fbbf24}
+  .b-global{background:rgba(99,102,241,.16);color:#818cf8}
+  .b-user{background:rgba(16,185,129,.16);color:#34d399}
+  .b-route{background:rgba(99,102,241,.16);color:#818cf8;font-family:monospace}
+  .b-reject{background:rgba(239,68,68,.16);color:#f87171;font-family:monospace}
+  .b-fallback{background:rgba(245,158,11,.16);color:#fbbf24;font-family:monospace}
+  .chip{display:inline-block;background:#212536;border:1px solid #2f354b;color:#cbd5e1;padding:3px 9px;border-radius:6px;font-family:monospace;font-size:12px;margin:2px 4px 2px 0}
+  .model{font-family:monospace;color:#818cf8}
+  .switch{width:38px;height:20px;border-radius:12px;background:#6366f1;position:relative;display:inline-block}
+  .switch::after{content:'';position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;right:2px}
+  .switch.off{background:#374151}
+  .switch.off::after{right:auto;left:2px}
+  .ops span{margin-right:10px;font-size:13px}
+  .ops .edit{color:#818cf8}
+  .ops .del{color:#f87171}
+  .footer{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:#171923;border:1px solid #25293a;border-radius:10px;margin-top:16px;font-size:13px;color:#8e96ab}
+  .pager{display:flex;gap:6px}
+  .pager span{width:28px;height:28px;display:grid;place-items:center;border-radius:6px;background:#232738;color:#cbd5e1}
+  .pager span.cur{background:#6366f1;color:#fff}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">AI 网关控制台</div>
+    <nav class="nav">
+      <a href="#">总览</a><a href="#">模型</a><a href="#">应用</a><a href="#">模型日志</a><a href="#">计费配置</a><a class="active" href="#">智能路由</a>
+    </nav>
+  </header>
+  <div class="subnav">
+    <a class="active" href="01-路由规则管理.html">路由规则管理</a>
+    <a href="02-能力矩阵管理.html">能力矩阵管理</a>
+    <a href="03-评分权重配置.html">评分权重配置</a>
+  </div>
+  <main class="main">
+    <div class="header">
+      <div><h1>路由规则管理</h1><p>配置硬规则快速路径，按优先级从高到低逐条匹配。首条命中即终止，支持拖拽排序。</p></div>
+      <button class="btn-primary">+ 新建规则</button>
+    </div>
+    <div class="toolbar">
+      <div class="filters">
+        <input class="search" placeholder="搜索规则名称..." readonly>
+        <span class="pill active">全部</span><span class="pill">启用</span><span class="pill">停用</span>
+      </div>
+      <div class="filters">
+        <span class="pill">全局</span><span class="pill">团队级</span><span class="pill">用户级</span>
+      </div>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>优先级</th><th>规则名称</th><th>适用范围</th><th>条件摘要</th><th>动作</th><th>目标模型</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td><span class="prio">⋮⋮ <span class="prio-box">1</span></span></td><td><b>VIP 客户专属路由</b></td><td><span class="badge b-team">团队级</span></td><td><span class="chip">team_match: VIP客户部</span></td><td><span class="badge b-route">route</span></td><td class="model">claude-sonnet-4-20250514</td><td><span class="switch"></span></td><td class="ops"><span class="edit">编辑</span><span class="del">删除</span></td></tr>
+          <tr><td><span class="prio">⋮⋮ <span class="prio-box">2</span></span></td><td><b>敏感内容拒答</b></td><td><span class="badge b-global">全局</span></td><td><span class="chip">sensitivity_level: >= high_risk</span></td><td><span class="badge b-reject">reject</span></td><td>—</td><td><span class="switch"></span></td><td class="ops"><span class="edit">编辑</span><span class="del">删除</span></td></tr>
+          <tr><td><span class="prio">⋮⋮ <span class="prio-box">3</span></span></td><td><b>超大 Token 降级</b></td><td><span class="badge b-global">全局</span></td><td><span class="chip">token_estimate: > 128000</span></td><td><span class="badge b-route">route</span></td><td class="model">gemini-2.5-pro</td><td><span class="switch"></span></td><td class="ops"><span class="edit">编辑</span><span class="del">删除</span></td></tr>
+          <tr><td><span class="prio">⋮⋮ <span class="prio-box">4</span></span></td><td><b>费用超限降级</b></td><td><span class="badge b-global">全局</span></td><td><span class="chip">cost_threshold: >= 0.9</span></td><td><span class="badge b-route">route</span></td><td class="model">deepseek-v3</td><td><span class="switch"></span></td><td class="ops"><span class="edit">编辑</span><span class="del">删除</span></td></tr>
+          <tr><td><span class="prio">⋮⋮ <span class="prio-box">5</span></span></td><td><b>工作时间 JSON 输出</b></td><td><span class="badge b-user">用户级</span></td><td><span class="chip">time_window: weekday 09-18</span><span class="chip">header_match: require-json</span></td><td><span class="badge b-route">route</span></td><td class="model">gpt-4o</td><td><span class="switch off"></span></td><td class="ops"><span class="edit">编辑</span><span class="del">删除</span></td></tr>
+          <tr><td><span class="prio">⋮⋮ <span class="prio-box">6</span></span></td><td><b>日本地区本地化</b></td><td><span class="badge b-global">全局</span></td><td><span class="chip">geo_match: country=JP</span></td><td><span class="badge b-fallback">fallback</span></td><td>—</td><td><span class="switch"></span></td><td class="ops"><span class="edit">编辑</span><span class="del">删除</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="footer"><div>共 6 条规则（上限 100 条）</div><div class="pager"><span>‹</span><span class="cur">1</span><span>›</span></div></div>
+  </main>
+</body>
+</html>
