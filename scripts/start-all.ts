@@ -36,11 +36,118 @@ function isPortOpen(port: number, host = '127.0.0.1'): Promise<boolean> {
       socket.destroy();
       resolve(ok);
     };
-    socket.setTimeout(800);
+    socket.setTimeout(600);
     socket.once('connect', () => done(true));
     socket.once('error', () => done(false));
     socket.once('timeout', () => done(false));
   });
+}
+
+function findListeningPids(port: number): number[] {
+  const pids = new Set<number>();
+  const selfPids = new Set([process.pid, process.ppid]);
+
+  // 1. lsof (cleanest PID output for TCP LISTEN on both IPv4/IPv6)
+  const lsof = spawnSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (lsof.status === 0 && lsof.stdout) {
+    for (const token of lsof.stdout.split(/\s+/)) {
+      const pid = Number(token.trim());
+      if (Number.isInteger(pid) && pid > 1 && !selfPids.has(pid)) {
+        pids.add(pid);
+      }
+    }
+  }
+
+  // 2. Fallback: ss -tlnp
+  if (pids.size === 0) {
+    const ss = spawnSync('ss', ['-tlnp', `sport = :${port}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    if (ss.status === 0 && ss.stdout) {
+      for (const m of ss.stdout.matchAll(/pid=(\d+)/g)) {
+        const pid = Number(m[1]);
+        if (Number.isInteger(pid) && pid > 1 && !selfPids.has(pid)) {
+          pids.add(pid);
+        }
+      }
+    }
+  }
+
+  // 3. Fallback: fuser
+  if (pids.size === 0) {
+    const fuser = spawnSync('fuser', [`${port}/tcp`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const combined = `${fuser.stdout || ''} ${fuser.stderr || ''}`;
+    for (const m of combined.matchAll(/\b(\d+)\b/g)) {
+      const pid = Number(m[1]);
+      if (Number.isInteger(pid) && pid > 1 && pid !== port && !selfPids.has(pid)) {
+        pids.add(pid);
+      }
+    }
+  }
+
+  return Array.from(pids);
+}
+
+async function waitForPortClosed(port: number, timeoutMs: number): Promise<boolean> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (!(await isPortOpen(port)) && findListeningPids(port).length === 0) {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return !(await isPortOpen(port));
+}
+
+async function ensurePortFree(port: number, tag: string): Promise<void> {
+  const open = await isPortOpen(port);
+  const pids = findListeningPids(port);
+  if (!open && pids.length === 0) return;
+
+  console.log(
+    `${tag} 检测到端口 :${port} 被占用 (PID: ${pids.length ? pids.join(', ') : 'unknown'})，正在清理...`,
+  );
+
+  // Graceful SIGTERM first
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // already exited
+    }
+  }
+  if (await waitForPortClosed(port, 2500)) {
+    console.log(`${tag} 端口 :${port} 已释放 (SIGTERM)`);
+    return;
+  }
+
+  // Escalate to SIGKILL
+  const remaining = findListeningPids(port);
+  const targets = remaining.length > 0 ? remaining : pids;
+  for (const pid of targets) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // ignore
+    }
+  }
+  if (targets.length === 0) {
+    spawnSync('fuser', ['-k', '-9', `${port}/tcp`], { stdio: 'ignore' });
+  }
+
+  if (await waitForPortClosed(port, 2500)) {
+    console.log(`${tag} 端口 :${port} 已强制释放 (SIGKILL)`);
+    return;
+  }
+
+  throw new Error(`端口 :${port} 清理失败，请手动检查占用进程`);
 }
 
 function prefixPipe(stream: NodeJS.ReadableStream | null, tag: string, isErr = false): void {
@@ -61,11 +168,11 @@ function prefixPipe(stream: NodeJS.ReadableStream | null, tag: string, isErr = f
   });
 }
 
-async function waitForPort(port: number, timeoutMs = 20000): Promise<boolean> {
+async function waitForPortOpen(port: number, timeoutMs = 20000): Promise<boolean> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (await isPortOpen(port)) return true;
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 300));
   }
   return false;
 }
@@ -103,19 +210,24 @@ async function main(): Promise<void> {
     }
   }
 
+  // 3. Detect & free all 3 application ports before launching
+  const rustTag = '\x1b[33m[rust-llm]\x1b[0m';
+  const tsTag = '\x1b[36m[ts-gateway]\x1b[0m';
+  const dashTag = '\x1b[35m[dashboard]\x1b[0m';
+
+  await ensurePortFree(rustPort, rustTag);
+  await ensurePortFree(tsPort, tsTag);
+  await ensurePortFree(dashPort, dashTag);
+
   const children: Array<{ name: string; proc: ChildProcess }> = [];
 
-  const launch = async (
+  const launch = (
     name: string,
     tag: string,
     port: number,
     cmd: string,
     args: string[],
-  ): Promise<void> => {
-    if (await isPortOpen(port)) {
-      console.log(`${tag} 端口 :${port} 已在运行中，跳过重复启动`);
-      return;
-    }
+  ): void => {
     console.log(`${tag} 正在启动 (:${port})...`);
     const proc = spawn(cmd, args, {
       cwd: ROOT_DIR,
@@ -130,13 +242,21 @@ async function main(): Promise<void> {
     children.push({ name, proc });
   };
 
-  await launch('rust-llm', '\x1b[33m[rust-llm]\x1b[0m', rustPort, rustBin, []);
-  await waitForPort(rustPort, 15000);
+  launch('rust-llm', rustTag, rustPort, rustBin, []);
+  const rustReady = await waitForPortOpen(rustPort, 15000);
+  if (!rustReady) {
+    throw new Error(`Rust 网关 (:${rustPort}) 启动超时`);
+  }
 
-  await launch('ts-gateway', '\x1b[36m[ts-gateway]\x1b[0m', tsPort, 'pnpm', ['dev:server']);
-  await launch('dashboard', '\x1b[35m[dashboard]\x1b[0m', dashPort, 'pnpm', ['dev:dashboard']);
+  launch('ts-gateway', tsTag, tsPort, 'pnpm', ['dev:server']);
+  launch('dashboard', dashTag, dashPort, 'pnpm', ['dev:dashboard']);
 
-  await Promise.all([waitForPort(tsPort, 15000), waitForPort(dashPort, 15000)]);
+  const [tsReady, dashReady] = await Promise.all([
+    waitForPortOpen(tsPort, 20000),
+    waitForPortOpen(dashPort, 20000),
+  ]);
+  if (!tsReady) throw new Error(`TS 主网关 (:${tsPort}) 启动超时`);
+  if (!dashReady) throw new Error(`前端控制台 (:${dashPort}) 启动超时`);
 
   console.log('\n============================================================');
   console.log('  AI Gateway 智能路由系统 — 全量服务已就绪');
@@ -146,11 +266,6 @@ async function main(): Promise<void> {
   console.log(`  • TS 主网关文档:  http://127.0.0.1:${tsPort}/swagger-ui/`);
   console.log(`  • Rust 网关探活:  http://127.0.0.1:${rustPort}/health`);
   console.log('============================================================\n');
-
-  if (children.length === 0) {
-    console.log('[all] 所有服务已在后台运行中，无需阻塞等待。');
-    process.exit(0);
-  }
 
   const shutdown = (sig: string) => {
     console.log(`\n[all] 收到 ${sig}，正在优雅停止所有子服务...`);

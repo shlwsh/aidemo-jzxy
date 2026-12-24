@@ -284,7 +284,7 @@ onMounted(() => {
         <div class="kpi-label">Rust 引擎状态</div>
         <div class="kpi-val">
           <span class="dot" :class="rustHealth?.status === 'ok' ? 'dot-ok' : 'dot-err'" />
-          {{ rustHealth?.status === 'ok' ? '在线 (:8081)' : '离线' }}
+          {{ rustHealth?.status === 'ok' ? '在线 (Rust 引擎)' : '离线' }}
         </div>
       </div>
       <div class="kpi-card card-panel">
