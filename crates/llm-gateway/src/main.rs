@@ -40,6 +40,14 @@ async fn main() -> anyhow::Result<()> {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(120);
+    let cb_failure_threshold: i32 = env::var("RUST_LLM_CB_FAILURE_THRESHOLD")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3);
+    let cb_cooldown_secs: u64 = env::var("RUST_LLM_CB_COOLDOWN_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(30);
 
     let pool = db::create_pg_pool(&database_url)?;
 
@@ -49,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         Err(err) => warn!(error = %err, "Startup env model sync encountered an issue"),
     }
 
-    let executor = Arc::new(UpstreamExecutor::new()?);
+    let executor = Arc::new(UpstreamExecutor::new(cb_failure_threshold, cb_cooldown_secs)?);
 
     // Background periodic health probe for active live models.
     if probe_interval_secs > 0 {

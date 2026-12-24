@@ -26,7 +26,7 @@ pub struct UpstreamExecutor {
 }
 
 impl UpstreamExecutor {
-    pub fn new() -> Result<Self> {
+    pub fn new(cb_failure_threshold: i32, cb_cooldown_secs: u64) -> Result<Self> {
         let proxy_client = Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .pool_idle_timeout(Duration::from_secs(60))
@@ -43,7 +43,7 @@ impl UpstreamExecutor {
         Ok(Self {
             proxy_client,
             no_proxy_client,
-            guard: Arc::new(ModelGuard::new(3, 30)),
+            guard: Arc::new(ModelGuard::new(cb_failure_threshold, cb_cooldown_secs)),
         })
     }
 

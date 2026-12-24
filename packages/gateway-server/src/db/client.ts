@@ -17,9 +17,9 @@ export function createDbConnection(databaseUrl?: string): DbConnection {
 
   const pool = new Pool({
     connectionString,
-    max: 20,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000,
+    max: Number(process.env.PG_POOL_MAX ?? 20),
+    idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS ?? 30000),
+    connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS ?? 10000),
   });
 
   const db = drizzle(pool, { schema });

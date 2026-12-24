@@ -6122,3 +6122,4 @@ __pycache__/
 
 # Large database dumps
 database/*.dump
+database/**/*.dump

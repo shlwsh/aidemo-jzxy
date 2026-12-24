@@ -51,7 +51,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   const systemService = new SystemConfigService(dbConn.db, cache);
 
   const app = Fastify({
-    logger: options.logger ?? false,
+    logger: options.logger ? { level: process.env.LOG_LEVEL ?? 'info' } : false,
   });
 
   await app.register(cors, {
