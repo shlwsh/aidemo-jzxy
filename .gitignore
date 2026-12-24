@@ -6119,9 +6119,3 @@ run/
 # Python cache
 __pycache__/
 *.pyc
-
-# Large database dumps (keep versioned backups under database/pg-17.10/ tracked)
-database/*.dump
-database/**/*.dump
-!database/pg-17.10/
-!database/pg-17.10/*.dump
