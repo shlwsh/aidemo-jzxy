@@ -15,11 +15,8 @@ import {
   recordAuditLog,
   runSmartRoutePipeline,
 } from '../engine/pipeline.js';
+import type { UpstreamExecutor } from '../llm/upstream.js';
 import type { MetricsRegistry } from '../middleware/metrics.js';
-
-function getRustGatewayBaseUrl(): string {
-  return (process.env.RUST_LLM_GATEWAY_URL ?? 'http://127.0.0.1:8081').replace(/\/+$/, '');
-}
 
 function normalizeHeaders(raw: Record<string, string | string[] | undefined>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -98,6 +95,7 @@ export function registerCompletionsRoutes(
     readonly db: GatewayDb;
     readonly cache: SmartRouteCache;
     readonly metrics: MetricsRegistry;
+    readonly upstreamExecutor: UpstreamExecutor;
   },
 ): void {
   // POST /api/smart-route/simulate (Interactive Decision Trace)
@@ -140,7 +138,7 @@ export function registerCompletionsRoutes(
     return ok(decision);
   });
 
-  // POST /v1/chat/completions (OpenAI-compatible gateway entry with smart routing + Rust real LLM proxy + SSE)
+  // POST /v1/chat/completions (OpenAI-compatible gateway entry with smart routing + TS real LLM proxy + SSE)
   app.post('/v1/chat/completions', async (req, reply) => {
     const parsed = ChatCompletionRequestSchema.parse(req.body);
     const headers = normalizeHeaders(req.headers);
@@ -204,10 +202,10 @@ export function registerCompletionsRoutes(
       return fail(decision.rejectMessage ?? '请求被路由安全策略拦截', 403);
     }
 
-    const chosenModel = decision.selectedModel ?? 'gpt-4o-mini';
+    const chosenModel = decision.selectedModel ?? 'Qwen/Qwen3.8-27B';
     const chosenModelObj = fullSnapshot.models.find((m) => m.modelName === chosenModel);
 
-    const smartRouteMeta = {
+    const smartRouteMeta: Record<string, unknown> = {
       trace_id: decision.traceId,
       stage: decision.stage,
       model: chosenModel,
@@ -220,88 +218,28 @@ export function registerCompletionsRoutes(
       stage3_rankings: decision.stage3?.rankings ?? null,
     };
 
-    // If the selected model is a live upstream-configured LLM, execute via Rust LLM Gateway!
+    // Execute real upstream LLM call directly in TypeScript when model has baseUrl configured
     if (chosenModelObj?.isLiveConfigured) {
-      const rustUrl = `${getRustGatewayBaseUrl()}/api/rust-llm/chat/completions`;
       const fallbackModels = buildLiveFallbackChain(fullSnapshot, chosenModel);
-
-      try {
-        const upstreamRes = await fetch(rustUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: chosenModel,
-            messages: parsed.messages,
-            stream: parsed.stream,
-            temperature: parsed.temperature,
-            max_tokens: parsed.max_tokens,
-            tools: parsed.tools,
-            response_format: parsed.response_format,
-            fallback_models: fallbackModels,
-            trace_id: traceId,
-            smart_route: smartRouteMeta,
-          }),
-          signal: AbortSignal.timeout(120_000),
-        });
-
-        const rustHeaders: Record<string, string> = {};
-        for (const key of [
-          'x-rust-executed-model',
-          'x-rust-executed-provider',
-          'x-rust-upstream-latency-ms',
-          'x-rust-fallback-used',
-          'x-rust-circuit-state',
-        ]) {
-          const val = upstreamRes.headers.get(key);
-          if (val) {
-            rustHeaders[key] = val;
-            reply.header(key, val);
-          }
-        }
-
-        if (!upstreamRes.ok) {
-          const errText = await upstreamRes.text();
-          reply.code(upstreamRes.status);
-          try {
-            return JSON.parse(errText) as unknown;
-          } catch {
-            return fail(`Rust 上游代理错误: ${errText}`, upstreamRes.status);
-          }
-        }
-
-        if (parsed.stream) {
-          reply.raw.writeHead(200, {
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache, no-transform',
-            Connection: 'keep-alive',
-            ...extraHeaders,
-            ...rustHeaders,
-          });
-
-          const reader = upstreamRes.body?.getReader();
-          if (reader) {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (value) {
-                reply.raw.write(Buffer.from(value));
-              }
-            }
-          }
-          reply.raw.end();
-          return reply;
-        }
-
-        return (await upstreamRes.json()) as unknown;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        req.log.error({ err, rustUrl, chosenModel }, 'Rust LLM gateway forwarding failed');
-        reply.code(502);
-        return fail(`Rust LLM 网关转发失败 (${chosenModel}): ${msg}`, 502);
-      }
+      return deps.upstreamExecutor.forwardChatCompletion(
+        {
+          model: chosenModel,
+          messages: parsed.messages,
+          stream: parsed.stream,
+          temperature: parsed.temperature,
+          max_tokens: parsed.max_tokens,
+          tools: parsed.tools,
+          response_format: parsed.response_format,
+          fallbackModels,
+          traceId,
+          smartRouteMeta,
+        },
+        reply,
+        extraHeaders,
+      );
     }
 
-    // Mock fallback for non-live demo models (preserves backward compatibility with demo tests)
+    // Mock fallback for non-live demo models
     const responseText = `[AI Gateway Smart Route] 已由 ${decision.stage} 路由至 ${chosenModel}（供应商: ${decision.selectedProvider ?? 'unknown'}，路由耗时: ${decision.totalLatencyMs}ms${decision.matchedRuleName ? `，命中规则: ${decision.matchedRuleName}` : ''}${decision.fallbackTier ? `，Fallback Tier-${decision.fallbackTier}` : ''}）。`;
 
     if (parsed.stream) {

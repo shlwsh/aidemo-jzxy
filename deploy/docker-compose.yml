@@ -6,9 +6,9 @@ services:
     container_name: ai-gateway-ts
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "12241:12241"
     environment:
-      PORT: "8080"
+      PORT: "12241"
       HOST: "0.0.0.0"
       DATABASE_URL: "${DATABASE_URL:-postgres://postgres:postgres@host.docker.internal:5432/aidemo_smart_route}"
       CACHE_REFRESH_INTERVAL_MS: "30000"

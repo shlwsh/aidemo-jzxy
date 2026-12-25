@@ -61,7 +61,7 @@ onMounted(() => {
         <a class="swagger-link" href="/gatewayApi/swagger-ui/" target="_blank" rel="noreferrer">
           OpenAPI 文档
         </a>
-        <span class="ts-badge">Rust + TS Gateway</span>
+        <span class="ts-badge">TS Full-Stack</span>
       </div>
     </header>
 

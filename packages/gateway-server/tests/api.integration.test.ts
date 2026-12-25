@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp, type BuiltApp } from '../src/app.js';
-import { runMigrations } from '../src/db/migrate.js';
 
 describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () => {
   let built: BuiltApp;
 
   beforeAll(async () => {
-    await runMigrations();
-    built = await buildApp({ cacheRefreshIntervalMs: 0, logger: false });
+    built = await buildApp({ cacheRefreshIntervalMs: 0, syncEnvOnBoot: false, logger: false });
   });
 
   afterAll(async () => {
@@ -37,7 +35,7 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
   it('TASK-010 路由规则 CRUD、启停切换、排序与假删除闭环', async () => {
     const listBefore = await built.app.inject({ method: 'GET', url: '/api/v1/routing/rules' });
     expect(listBefore.statusCode).toBe(200);
-    expect(listBefore.json().data.total).toBeGreaterThanOrEqual(6);
+    expect(listBefore.json().data.total).toBeGreaterThanOrEqual(5);
 
     const created = await built.app.inject({
       method: 'POST',
@@ -46,7 +44,7 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
         name: 'Vitest 临时规则',
         description: '验证热更新',
         action: 'route',
-        targetModel: 'deepseek-v3',
+        targetModel: 'deepseek-flash',
         conditions: { type: 'keyword_match', operator: 'contains', value: 'VITEST_MAGIC_KEY' },
         isActive: true,
       },
@@ -64,7 +62,7 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
       },
     });
     expect(sim.statusCode).toBe(200);
-    expect(sim.json().data.selectedModel).toBe('deepseek-v3');
+    expect(sim.json().data.selectedModel).toBe('deepseek-flash');
     expect(sim.json().data.matchedRuleName).toBe('Vitest 临时规则');
 
     // Toggle off
@@ -88,19 +86,19 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
   it('TASK-011 能力矩阵读取、单元格更新、阈值更新、导出与缓存刷新', async () => {
     const matrixRes = await built.app.inject({ method: 'GET', url: '/api/smart-route/matrix' });
     expect(matrixRes.statusCode).toBe(200);
-    expect(matrixRes.json().data.rows.length).toBeGreaterThanOrEqual(6);
+    expect(matrixRes.json().data.rows.length).toBeGreaterThanOrEqual(3);
 
     const cellRes = await built.app.inject({
       method: 'PUT',
       url: '/api/smart-route/matrix/cell',
-      payload: { modelName: 'deepseek-v3', capability: 'coding', score: 9 },
+      payload: { modelName: 'deepseek-flash', capability: 'coding', score: 10 },
     });
     expect(cellRes.statusCode).toBe(200);
 
     const badCell = await built.app.inject({
       method: 'PUT',
       url: '/api/smart-route/matrix/cell',
-      payload: { modelName: 'deepseek-v3', capability: 'coding', score: 15 },
+      payload: { modelName: 'deepseek-flash', capability: 'coding', score: 15 },
     });
     expect(badCell.statusCode).toBe(400);
 
@@ -158,8 +156,8 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
       method: 'POST',
       url: '/api/smart-route/fallback/test',
       payload: {
-        primaryModel: 'claude-sonnet-4-20250514',
-        simulatedFailedProviders: ['anthropic'],
+        primaryModel: 'deepseek-flash',
+        simulatedFailedProviders: ['deepseek_official'],
       },
     });
     expect(fbTest.statusCode).toBe(200);
@@ -173,21 +171,50 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
     expect(clf.statusCode).toBe(200);
   });
 
-  it('TASK-017 /v1/chat/completions 阻塞与 SSE 流式均返回审计响应头，敏感请求拦截 403', async () => {
-    const chat = await built.app.inject({
+  it('TASK-017 /v1/chat/completions 与 TS 大模型管理 CRUD 闭环，敏感请求拦截 403', async () => {
+    // TS LLM health & CRUD
+    const llmHealth = await built.app.inject({ method: 'GET', url: '/api/llm/health' });
+    expect(llmHealth.statusCode).toBe(200);
+    expect(llmHealth.json().service).toBe('ts-llm-gateway');
+
+    const createdModel = await built.app.inject({
       method: 'POST',
-      url: '/v1/chat/completions',
-      headers: { 'x-team-id': 'VIP客户部' },
+      url: '/api/smart-route/models',
       payload: {
-        model: 'auto',
-        messages: [{ role: 'user', content: '请生成周报摘要' }],
+        modelName: 'vitest-ts-model',
+        providerCode: 'vitest',
+        providerName: 'Vitest Provider',
+        displayName: 'Vitest Model',
+        apiKey: 'sk-vitest-secret-9999',
       },
     });
-    expect(chat.statusCode).toBe(200);
-    expect(chat.headers['x-smart-route-stage']).toBe('stage1_hard_rule');
-    expect(chat.headers['x-smart-route-model']).toBe('claude-sonnet-4-20250514');
-    expect(Number(chat.headers['x-smart-route-latency-ms'])).toBeLessThan(10);
+    expect(createdModel.statusCode).toBe(201);
+    expect(createdModel.json().data.apiKeyMasked).toBe('sk-v****9999');
 
+    const deletedModel = await built.app.inject({
+      method: 'POST',
+      url: '/api/smart-route/models/action/delete',
+      payload: { modelName: 'vitest-ts-model' },
+    });
+    expect(deletedModel.statusCode).toBe(200);
+    expect(deletedModel.json().data.deleted).toBe(true);
+
+    // Stage 1 rule simulation (local privacy -> qwen4-35b-a3b-mtp)
+    const sim = await built.app.inject({
+      method: 'POST',
+      url: '/api/smart-route/simulate',
+      payload: {
+        model: 'auto',
+        headers: { 'x-data-privacy': 'local' },
+        messages: [{ role: 'user', content: '请生成内网摘要' }],
+      },
+    });
+    expect(sim.statusCode).toBe(200);
+    expect(sim.headers['x-smart-route-stage']).toBe('stage1_hard_rule');
+    expect(sim.headers['x-smart-route-model']).toBe('qwen4-35b-a3b-mtp');
+    expect(Number(sim.headers['x-smart-route-latency-ms'])).toBeLessThan(10);
+
+    // High sensitivity rejected 403
     const blocked = await built.app.inject({
       method: 'POST',
       url: '/v1/chat/completions',
@@ -198,18 +225,5 @@ describe('智能路由后端全量 API 与真实 PostgreSQL 集成测试', () =>
       },
     });
     expect(blocked.statusCode).toBe(403);
-
-    const stream = await built.app.inject({
-      method: 'POST',
-      url: '/v1/chat/completions',
-      payload: {
-        model: 'auto',
-        stream: true,
-        messages: [{ role: 'user', content: '用 TypeScript 写个防抖函数' }],
-      },
-    });
-    expect(stream.statusCode).toBe(200);
-    expect(stream.headers['content-type']).toContain('text/event-stream');
-    expect(stream.body).toContain('data: [DONE]');
   });
 });

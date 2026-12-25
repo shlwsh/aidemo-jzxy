@@ -47,7 +47,6 @@ function findListeningPids(port: number): number[] {
   const pids = new Set<number>();
   const selfPids = new Set([process.pid, process.ppid]);
 
-  // 1. lsof (cleanest PID output for TCP LISTEN on both IPv4/IPv6)
   const lsof = spawnSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -61,7 +60,6 @@ function findListeningPids(port: number): number[] {
     }
   }
 
-  // 2. Fallback: ss -tlnp
   if (pids.size === 0) {
     const ss = spawnSync('ss', ['-tlnp', `sport = :${port}`], {
       encoding: 'utf8',
@@ -77,7 +75,6 @@ function findListeningPids(port: number): number[] {
     }
   }
 
-  // 3. Fallback: fuser
   if (pids.size === 0) {
     const fuser = spawnSync('fuser', [`${port}/tcp`], {
       encoding: 'utf8',
@@ -115,7 +112,6 @@ async function ensurePortFree(port: number, tag: string): Promise<void> {
     `${tag} 检测到端口 :${port} 被占用 (PID: ${pids.length ? pids.join(', ') : 'unknown'})，正在清理...`,
   );
 
-  // Graceful SIGTERM first
   for (const pid of pids) {
     try {
       process.kill(pid, 'SIGTERM');
@@ -128,7 +124,6 @@ async function ensurePortFree(port: number, tag: string): Promise<void> {
     return;
   }
 
-  // Escalate to SIGKILL
   const remaining = findListeningPids(port);
   const targets = remaining.length > 0 ? remaining : pids;
   for (const pid of targets) {
@@ -180,9 +175,8 @@ async function waitForPortOpen(port: number, timeoutMs = 20000): Promise<boolean
 async function main(): Promise<void> {
   loadRootEnv();
 
-  const rustPort = Number(process.env.RUST_LLM_PORT || 8081);
-  const tsPort = Number(process.env.PORT || 8080);
-  const dashPort = Number(process.env.DASHBOARD_PORT || 5173);
+  const tsPort = Number(process.env.PORT || 12241);
+  const dashPort = Number(process.env.DASHBOARD_PORT || 12240);
 
   // 1. Check PostgreSQL
   const dbUrl = new URL(
@@ -197,25 +191,10 @@ async function main(): Promise<void> {
     console.log(`[all] PostgreSQL (${pgHost}:${pgPort}) 已就绪`);
   }
 
-  // 2. Ensure Rust llm-gateway binary exists
-  const rustBin = path.join(ROOT_DIR, 'target', 'debug', 'llm-gateway');
-  if (!existsSync(rustBin)) {
-    console.log('[all] 未检测到 target/debug/llm-gateway，正在编译 Rust 网关...');
-    const buildRes = spawnSync('cargo', ['build', '-p', 'llm-gateway'], {
-      cwd: ROOT_DIR,
-      stdio: 'inherit',
-    });
-    if (buildRes.status !== 0) {
-      throw new Error('cargo build -p llm-gateway 失败');
-    }
-  }
-
-  // 3. Detect & free all 3 application ports before launching
-  const rustTag = '\x1b[33m[rust-llm]\x1b[0m';
+  // 2. Detect & free application ports before launching
   const tsTag = '\x1b[36m[ts-gateway]\x1b[0m';
   const dashTag = '\x1b[35m[dashboard]\x1b[0m';
 
-  await ensurePortFree(rustPort, rustTag);
   await ensurePortFree(tsPort, tsTag);
   await ensurePortFree(dashPort, dashTag);
 
@@ -242,29 +221,21 @@ async function main(): Promise<void> {
     children.push({ name, proc });
   };
 
-  launch('rust-llm', rustTag, rustPort, rustBin, []);
-  const rustReady = await waitForPortOpen(rustPort, 15000);
-  if (!rustReady) {
-    throw new Error(`Rust 网关 (:${rustPort}) 启动超时`);
-  }
-
   launch('ts-gateway', tsTag, tsPort, 'pnpm', ['dev:server']);
-  launch('dashboard', dashTag, dashPort, 'pnpm', ['dev:dashboard']);
-
-  const [tsReady, dashReady] = await Promise.all([
-    waitForPortOpen(tsPort, 20000),
-    waitForPortOpen(dashPort, 20000),
-  ]);
+  const tsReady = await waitForPortOpen(tsPort, 20000);
   if (!tsReady) throw new Error(`TS 主网关 (:${tsPort}) 启动超时`);
+
+  launch('dashboard', dashTag, dashPort, 'pnpm', ['dev:dashboard']);
+  const dashReady = await waitForPortOpen(dashPort, 20000);
   if (!dashReady) throw new Error(`前端控制台 (:${dashPort}) 启动超时`);
 
   console.log('\n============================================================');
-  console.log('  AI Gateway 智能路由系统 — 全量服务已就绪');
+  console.log('  AI Gateway 智能路由系统（纯 TypeScript 全栈）— 服务已就绪');
   console.log(`  • 智能对话入口:   http://127.0.0.1:${dashPort}/chat`);
   console.log(`  • 大模型管理:     http://127.0.0.1:${dashPort}/models`);
   console.log(`  • 智能路由配置:   http://127.0.0.1:${dashPort}/routing/rules`);
-  console.log(`  • TS 主网关文档:  http://127.0.0.1:${tsPort}/swagger-ui/`);
-  console.log(`  • Rust 网关探活:  http://127.0.0.1:${rustPort}/health`);
+  console.log(`  • 网关 Swagger:   http://127.0.0.1:${tsPort}/swagger-ui/`);
+  console.log(`  • 网关健康探活:   http://127.0.0.1:${tsPort}/health`);
   console.log('============================================================\n');
 
   const shutdown = (sig: string) => {

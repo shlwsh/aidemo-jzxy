@@ -6,6 +6,9 @@ import { ZodError } from 'zod';
 import { BusinessException, Errors, fail } from '@aidemo/shared';
 import { createDbConnection, type DbConnection } from './db/client.js';
 import { SmartRouteCache } from './engine/cache.js';
+import { ModelGuard } from './llm/guard.js';
+import { ModelsService } from './llm/models.service.js';
+import { UpstreamExecutor } from './llm/upstream.js';
 import { MetricsRegistry } from './middleware/metrics.js';
 import { MatrixService } from './services/matrix.service.js';
 import { RulesService } from './services/rules.service.js';
@@ -24,6 +27,8 @@ export interface BuildAppOptions {
   readonly cacheRefreshIntervalMs?: number;
   readonly requireResourceKey?: boolean;
   readonly logger?: boolean;
+  readonly syncEnvOnBoot?: boolean;
+  readonly probeIntervalSecs?: number;
 }
 
 export interface BuiltApp {
@@ -36,12 +41,38 @@ export interface BuiltApp {
 export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp> {
   const dbConn = createDbConnection(options.databaseUrl);
   const cache = new SmartRouteCache(dbConn.db);
-  await cache.reload();
+
+  const cbFailureThreshold = Number(process.env.LLM_CB_FAILURE_THRESHOLD ?? 3);
+  const cbCooldownSecs = Number(process.env.LLM_CB_COOLDOWN_SECS ?? 30);
+  const guard = new ModelGuard(cbFailureThreshold, cbCooldownSecs);
+  const modelsService = new ModelsService(dbConn.db, cache, guard);
+  const upstreamExecutor = new UpstreamExecutor(modelsService, guard, cache);
 
   const refreshMs =
     options.cacheRefreshIntervalMs ?? Number(process.env.CACHE_REFRESH_INTERVAL_MS ?? 30000);
+
+  // Sync Qwen4 + .env models into PostgreSQL on normal server boot (skip in isolated unit tests when refreshMs === 0)
+  const shouldSyncEnv = options.syncEnvOnBoot ?? refreshMs > 0;
+  if (shouldSyncEnv) {
+    try {
+      const synced = await modelsService.syncEnvModels(false);
+      console.log(`[ts-llm-gateway] Synced Qwen4 & .env models: ${synced.syncedModels.join(', ')}`);
+    } catch (err) {
+      console.warn('[ts-llm-gateway] Startup env model sync warning:', err);
+    }
+  } else {
+    await cache.reload();
+  }
+
   if (refreshMs > 0) {
     cache.startAutoRefresh(refreshMs);
+  }
+
+  const probeSecs =
+    options.probeIntervalSecs ??
+    (refreshMs > 0 ? Number(process.env.LLM_PROBE_INTERVAL_SECS ?? 120) : 0);
+  if (probeSecs > 0) {
+    upstreamExecutor.startBackgroundProbe(probeSecs);
   }
 
   const metrics = new MetricsRegistry();
@@ -66,20 +97,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
       'x-smart-route-fallback-tier',
       'x-smart-route-score',
       'x-smart-route-capabilities',
-      'x-rust-executed-model',
-      'x-rust-executed-provider',
-      'x-rust-upstream-latency-ms',
-      'x-rust-fallback-used',
-      'x-rust-circuit-state',
+      'x-llm-executed-model',
+      'x-llm-executed-provider',
+      'x-llm-upstream-latency-ms',
+      'x-llm-fallback-used',
+      'x-llm-circuit-state',
     ],
   });
 
   await app.register(swagger, {
     openapi: {
       info: {
-        title: 'AI Gateway 智能路由 API (TypeScript)',
+        title: 'AI Gateway 智能路由与大模型管理 API (TypeScript)',
         description:
-          '三阶段智能路由决策引擎、三层 Fallback 容灾、路由规则/能力矩阵/评分权重管理与 OpenAI 兼容网关接口',
+          '纯 TypeScript 实现的三阶段智能路由决策引擎、大模型全生命周期管理、限流熔断、健康探活、三层 Fallback 容灾与 OpenAI 兼容网关接口',
         version: '1.0.0',
       },
     },
@@ -127,15 +158,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<BuiltApp>
   registerRulesRoutes(app, rulesService);
   registerMatrixRoutes(app, matrixService);
   registerWeightsRoutes(app, weightsService);
-  registerFallbackRoutes(app, systemService, cache);
+  registerFallbackRoutes(app, systemService, modelsService, upstreamExecutor);
   registerSystemRoutes(app, systemService);
-  registerCompletionsRoutes(app, { db: dbConn.db, cache, metrics });
+  registerCompletionsRoutes(app, { db: dbConn.db, cache, metrics, upstreamExecutor });
 
   return {
     app,
     dbConn,
     cache,
     close: async () => {
+      upstreamExecutor.stopBackgroundProbe();
       cache.stopAutoRefresh();
       await app.close();
       await dbConn.pool.end();

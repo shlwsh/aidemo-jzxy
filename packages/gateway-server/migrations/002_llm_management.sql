@@ -1,7 +1,7 @@
 -- 002_llm_management.sql
 -- 扩展 routing_models 支持真实大模型上游连接、限流、熔断、主备端点与健康探活
 -- 并初始化 Qwen4 (Atlas LAN)、DeepSeek Official、SiliconFlow Qwen3.8 三个真实模型的能力矩阵与容灾链
--- 注意：云端真实 API Key 由 Rust 网关启动时从 .env 动态同步注入，不硬编码于 SQL 文件
+-- 注意：云端真实 API Key 由 TS 网关启动时从 .env 动态同步注入，不硬编码于 SQL 文件
 
 ALTER TABLE public.routing_models
   ADD COLUMN IF NOT EXISTS upstream_model VARCHAR(255),
@@ -31,7 +31,7 @@ UPDATE public.routing_models
 SET supports_vision = TRUE
 WHERE model_name IN ('claude-sonnet-4-20250514', 'gpt-4o', 'gpt-4o-mini', 'gemini-2.5-pro');
 
--- 写入/更新三个真实可访问模型的基础元数据（API Key 由 Rust 网关启动时从 .env 自动同步）
+-- 写入/更新三个真实可访问模型的基础元数据（API Key 由 TS 网关启动时从 .env 自动同步）
 INSERT INTO public.routing_models (
   model_name, upstream_model, provider_code, provider_name, display_name,
   context_window, quality_score, avg_latency_ms, input_price_per_1k, output_price_per_1k,

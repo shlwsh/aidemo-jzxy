@@ -22,7 +22,7 @@ RUN pnpm --filter @aidemo/shared build \
 FROM node:22-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-ENV PORT=8080
+ENV PORT=12241
 ENV HOST=0.0.0.0
 
 RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
@@ -37,9 +37,9 @@ COPY --from=builder /app/packages/gateway-server/dist ./packages/gateway-server/
 COPY --from=builder /app/packages/gateway-server/migrations ./packages/gateway-server/migrations
 COPY --from=builder /app/dashboard/dist ./dashboard/dist
 
-EXPOSE 8080
+EXPOSE 12241
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:12241/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "packages/gateway-server/dist/index.js"]

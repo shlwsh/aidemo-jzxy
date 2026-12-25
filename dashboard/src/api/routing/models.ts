@@ -44,7 +44,7 @@ export interface ProbeResult {
   readonly checkedAt: string;
 }
 
-export interface RustHealthInfo {
+export interface LlmHealthInfo {
   readonly status: string;
   readonly service: string;
   readonly modelsTotal: number;
@@ -81,9 +81,9 @@ export const modelsApi = {
   syncEnv(): Promise<{ syncedModels: string[]; models: RoutingModel[] }> {
     return unwrapApi(httpClient.post('/api/smart-route/models/sync-env'));
   },
-  async rustHealth(): Promise<RustHealthInfo | null> {
+  async llmHealth(): Promise<LlmHealthInfo | null> {
     try {
-      const res = await httpClient.get<RustHealthInfo>('/api/rust-llm/health');
+      const res = await httpClient.get<LlmHealthInfo>('/api/llm/health');
       return res.data;
     } catch {
       return null;

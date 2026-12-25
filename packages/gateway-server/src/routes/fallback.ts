@@ -1,49 +1,18 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { FallbackPolicySchema, FallbackTestSchema, fail, ok } from '@aidemo/shared';
-import type { SmartRouteCache } from '../engine/cache.js';
+import type { FastifyInstance } from 'fastify';
+import { Errors, FallbackPolicySchema, FallbackTestSchema, ok } from '@aidemo/shared';
+import type {
+  CreateModelInput,
+  ModelsService,
+  UpdateModelInput,
+} from '../llm/models.service.js';
+import type { UpstreamExecutor, VisionAnalyzeInput } from '../llm/upstream.js';
 import type { SystemConfigService } from '../services/system.service.js';
-
-function getRustGatewayBaseUrl(): string {
-  return (process.env.RUST_LLM_GATEWAY_URL ?? 'http://127.0.0.1:8081').replace(/\/+$/, '');
-}
-
-async function proxyToRust(
-  reply: FastifyReply,
-  method: string,
-  path: string,
-  body?: unknown,
-  cache?: SmartRouteCache,
-  reloadAfter = false,
-): Promise<unknown> {
-  const url = `${getRustGatewayBaseUrl()}${path}`;
-  try {
-    const res = await fetch(url, {
-      method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(95_000),
-    });
-    const text = await res.text();
-    if (reloadAfter && cache && res.ok) {
-      await cache.reload().catch(() => undefined);
-    }
-    reply.code(res.status);
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return text;
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    reply.code(503);
-    return fail(`Rust LLM 管理网关 (${url}) 暂不可用: ${msg}`, 503);
-  }
-}
 
 export function registerFallbackRoutes(
   app: FastifyInstance,
   systemService: SystemConfigService,
-  cache?: SmartRouteCache,
+  modelsService: ModelsService,
+  upstreamExecutor: UpstreamExecutor,
 ): void {
   app.get('/api/smart-route/fallback', async () => ok(systemService.getFallbackPolicy()));
 
@@ -59,131 +28,90 @@ export function registerFallbackRoutes(
     return ok(systemService.testFallback(parsed));
   });
 
-  // Rust LLM Gateway Health
-  app.get('/api/rust-llm/health', async (_req, reply) => {
-    return proxyToRust(reply, 'GET', '/health');
+  // TS LLM Engine Health Summary
+  app.get('/api/llm/health', async () => modelsService.getHealthSummary());
+
+  // Direct Local / Base64 Vision Analysis
+  app.post('/api/llm/vision/analyze', async (req) => {
+    const body = (req.body ?? {}) as VisionAnalyzeInput;
+    return ok(await upstreamExecutor.analyzeVision(body));
   });
 
-  // Rust LLM Direct Vision Analysis
-  app.post('/api/rust-llm/vision/analyze', async (req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/rust-llm/vision/analyze', req.body, cache, false);
-  });
+  // Full TS-backed LLM CRUD & Lifecycle Endpoints
+  app.get('/api/smart-route/models', async () => ok(await modelsService.listModels()));
 
-  // Model listing: prefer Rust live view, fallback to cached snapshot when Rust is not running (e.g. unit tests)
-  app.get('/api/smart-route/models', async (_req, reply) => {
-    try {
-      const url = `${getRustGatewayBaseUrl()}/api/smart-route/models`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
-      if (res.ok) {
-        return (await res.json()) as unknown;
-      }
-    } catch {
-      // Fallback to local snapshot
-    }
-    reply.code(200);
-    return ok(systemService.getModels());
-  });
-
-  // Full Rust-backed LLM CRUD & Lifecycle Endpoints
   app.post('/api/smart-route/models', async (req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models', req.body, cache, true);
+    const body = (req.body ?? {}) as CreateModelInput;
+    const created = await modelsService.createModel(body);
+    reply.code(201);
+    return ok(created, 201);
   });
 
-  app.put('/api/smart-route/models/update', async (req, reply) => {
-    return proxyToRust(reply, 'PUT', '/api/smart-route/models/update', req.body, cache, true);
+  app.put('/api/smart-route/models/update', async (req) => {
+    const body = (req.body ?? {}) as UpdateModelInput;
+    if (!body.modelName || body.modelName.trim() === '') {
+      throw Errors.VALIDATION_FAILED('请求体缺少 modelName');
+    }
+    return ok(await modelsService.updateModel(body.modelName.trim(), body));
   });
 
-  app.post('/api/smart-route/models/probe-all', async (_req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models/probe-all', undefined, cache, true);
+  app.post('/api/smart-route/models/probe-all', async () => {
+    return ok(await upstreamExecutor.probeAllModels());
   });
 
-  app.post('/api/smart-route/models/sync-env', async (_req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models/sync-env', undefined, cache, true);
+  app.post('/api/smart-route/models/sync-env', async () => {
+    return ok(await modelsService.syncEnvModels(true));
   });
 
-  app.post('/api/smart-route/models/action/toggle', async (req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models/action/toggle', req.body, cache, true);
+  app.post('/api/smart-route/models/action/toggle', async (req) => {
+    const body = (req.body ?? {}) as { modelName?: string; isActive?: boolean };
+    if (!body.modelName) throw Errors.VALIDATION_FAILED('请求体缺少 modelName');
+    return ok(await modelsService.toggleModel(body.modelName, Boolean(body.isActive)));
   });
 
-  app.post('/api/smart-route/models/action/health', async (req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models/action/health', req.body, cache, true);
+  app.post('/api/smart-route/models/action/health', async (req) => {
+    const body = (req.body ?? {}) as { modelName?: string; isHealthy?: boolean };
+    if (!body.modelName) throw Errors.VALIDATION_FAILED('请求体缺少 modelName');
+    return ok(await modelsService.setModelHealth(body.modelName, Boolean(body.isHealthy)));
   });
 
-  app.post('/api/smart-route/models/action/probe', async (req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models/action/probe', req.body, cache, true);
+  app.post('/api/smart-route/models/action/probe', async (req) => {
+    const body = (req.body ?? {}) as { modelName?: string };
+    if (!body.modelName) throw Errors.VALIDATION_FAILED('请求体缺少 modelName');
+    return ok(await upstreamExecutor.probeModel(body.modelName));
   });
 
-  app.post('/api/smart-route/models/action/delete', async (req, reply) => {
-    return proxyToRust(reply, 'POST', '/api/smart-route/models/action/delete', req.body, cache, true);
+  app.post('/api/smart-route/models/action/delete', async (req) => {
+    const body = (req.body ?? {}) as { modelName?: string };
+    if (!body.modelName) throw Errors.VALIDATION_FAILED('请求体缺少 modelName');
+    return ok(await modelsService.softDeleteModel(body.modelName));
   });
 
-  app.put('/api/smart-route/models/:modelName', async (req, reply) => {
+  app.put('/api/smart-route/models/:modelName', async (req) => {
     const { modelName } = req.params as { modelName: string };
-    return proxyToRust(
-      reply,
-      'PUT',
-      `/api/smart-route/models/${encodeURIComponent(modelName)}`,
-      req.body,
-      cache,
-      true,
-    );
+    const body = (req.body ?? {}) as UpdateModelInput;
+    return ok(await modelsService.updateModel(modelName, body));
   });
 
-  app.delete('/api/smart-route/models/:modelName', async (req, reply) => {
+  app.delete('/api/smart-route/models/:modelName', async (req) => {
     const { modelName } = req.params as { modelName: string };
-    return proxyToRust(
-      reply,
-      'DELETE',
-      `/api/smart-route/models/${encodeURIComponent(modelName)}`,
-      undefined,
-      cache,
-      true,
-    );
+    return ok(await modelsService.softDeleteModel(modelName));
   });
 
-  app.post('/api/smart-route/models/:modelName/toggle', async (req, reply) => {
+  app.post('/api/smart-route/models/:modelName/toggle', async (req) => {
     const { modelName } = req.params as { modelName: string };
-    return proxyToRust(
-      reply,
-      'POST',
-      `/api/smart-route/models/${encodeURIComponent(modelName)}/toggle`,
-      req.body,
-      cache,
-      true,
-    );
+    const body = (req.body ?? {}) as { isActive?: boolean };
+    return ok(await modelsService.toggleModel(modelName, Boolean(body.isActive)));
   });
 
-  app.post('/api/smart-route/models/:modelName/probe', async (req, reply) => {
+  app.post('/api/smart-route/models/:modelName/probe', async (req) => {
     const { modelName } = req.params as { modelName: string };
-    return proxyToRust(
-      reply,
-      'POST',
-      `/api/smart-route/models/${encodeURIComponent(modelName)}/probe`,
-      undefined,
-      cache,
-      true,
-    );
+    return ok(await upstreamExecutor.probeModel(modelName));
   });
 
-  app.post('/api/smart-route/models/:modelName/health', async (req, reply) => {
+  app.post('/api/smart-route/models/:modelName/health', async (req) => {
     const { modelName } = req.params as { modelName: string };
     const body = (req.body ?? {}) as { isHealthy?: boolean };
-    try {
-      const url = `${getRustGatewayBaseUrl()}/api/smart-route/models/${encodeURIComponent(modelName)}/health`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isHealthy: Boolean(body.isHealthy) }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (res.ok) {
-        if (cache) await cache.reload().catch(() => undefined);
-        return (await res.json()) as unknown;
-      }
-    } catch {
-      // Fallback to direct DB update in test mode
-    }
-    reply.code(200);
-    return ok(await systemService.setModelHealth(modelName, Boolean(body.isHealthy)));
+    return ok(await modelsService.setModelHealth(modelName, Boolean(body.isHealthy)));
   });
 }

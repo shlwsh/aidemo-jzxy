@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
  * Loads the nearest workspace root `.env` file into `process.env`
  * without overriding already-exported shell environment variables.
  */
-export function loadRootEnv(): void {
+export function loadRootEnv(override = false): void {
   const candidates = [
     path.resolve(process.cwd(), '.env'),
     path.resolve(__dirname, '../../../.env'),
@@ -32,7 +32,7 @@ export function loadRootEnv(): void {
     ) {
       val = val.slice(1, -1);
     }
-    if (key && process.env[key] === undefined) {
+    if (key && (override || process.env[key] === undefined)) {
       process.env[key] = val;
     }
   }

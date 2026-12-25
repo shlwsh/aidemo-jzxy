@@ -3,8 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import {
   modelsApi,
   type CreateModelPayload,
+  type LlmHealthInfo,
   type ProbeResult,
-  type RustHealthInfo,
 } from '@/api/routing/models';
 import { useRoutingStore } from '@/stores/routing';
 import type { RoutingModel } from '@/types/routing';
@@ -15,7 +15,7 @@ const probingAll = ref(false);
 const syncing = ref(false);
 const probingModel = ref<string | null>(null);
 const filterMode = ref<'all' | 'live' | 'demo'>('all');
-const rustHealth = ref<RustHealthInfo | null>(null);
+const llmHealth = ref<LlmHealthInfo | null>(null);
 const probeResults = ref<Record<string, ProbeResult>>({});
 
 const showModal = ref(false);
@@ -64,9 +64,9 @@ const filteredModels = computed(() => {
 async function refreshAll(): Promise<void> {
   loading.value = true;
   try {
-    const [list, health] = await Promise.all([modelsApi.list(), modelsApi.rustHealth()]);
+    const [list, health] = await Promise.all([modelsApi.list(), modelsApi.llmHealth()]);
     store.models = list;
-    rustHealth.value = health;
+    llmHealth.value = health;
   } catch (err) {
     store.pushToast(err instanceof Error ? err.message : '加载模型列表失败', 'error');
   } finally {
@@ -218,7 +218,7 @@ async function handleProbeAll(): Promise<void> {
       probeResults.value[r.modelName] = r;
     }
     const okCount = results.filter((r) => r.healthy).length;
-    store.pushToast(`Rust 全量探活完成：${okCount}/${results.length} 个实接模型在线`);
+    store.pushToast(`全量健康探活完成：${okCount}/${results.length} 个实接模型在线`);
     await refreshAll();
   } catch (err) {
     store.pushToast(err instanceof Error ? err.message : '全量探活失败', 'error');
@@ -261,9 +261,9 @@ onMounted(() => {
   <div class="models-page">
     <div class="page-head">
       <div>
-        <h1 class="page-title">大模型接入与生命周期管理（Rust 引擎）</h1>
+        <h1 class="page-title">大模型接入与生命周期管理</h1>
         <p class="page-sub">
-          由 Rust LLM 网关统一承载模型 CRUD、脱敏密钥管理、局域网免代理直连、RPM 限流、自动熔断与健康巡检。
+          由 TypeScript 网关引擎统一承载模型 CRUD、脱敏密钥管理、局域网直连、RPM 限流、自动熔断与健康巡检。
         </p>
       </div>
       <div class="head-actions">
@@ -281,10 +281,10 @@ onMounted(() => {
 
     <div class="kpi-grid">
       <div class="kpi-card card-panel">
-        <div class="kpi-label">Rust 引擎状态</div>
+        <div class="kpi-label">大模型引擎状态</div>
         <div class="kpi-val">
-          <span class="dot" :class="rustHealth?.status === 'ok' ? 'dot-ok' : 'dot-err'" />
-          {{ rustHealth?.status === 'ok' ? '在线 (Rust 引擎)' : '离线' }}
+          <span class="dot" :class="llmHealth?.status === 'ok' ? 'dot-ok' : 'dot-err'" />
+          {{ llmHealth?.status === 'ok' ? '在线 (TS 引擎)' : '离线' }}
         </div>
       </div>
       <div class="kpi-card card-panel">

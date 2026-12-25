@@ -114,7 +114,7 @@ function generateSampleDiagnosticImage(): void {
 
   ctx.fillStyle = '#34d399';
   ctx.font = 'bold 14px sans-serif';
-  ctx.fillText('Rust LLM Gateway Engine :8081  |  Latency < 10ms', 28, 176);
+  ctx.fillText('TypeScript LLM Gateway Engine  |  Latency < 10ms', 28, 176);
 
   attachedImage.value = {
     dataUrl: canvas.toDataURL('image/png'),
@@ -134,7 +134,7 @@ function applyPreset(type: 'vision' | 'coding' | 'chat' | 'reasoning'): void {
   }
   attachedImage.value = null;
   if (type === 'coding') {
-    promptInput.value = '请用 Rust 写一个线程安全的滑动窗口限流器核心代码，并简述复杂度。';
+    promptInput.value = '请用 TypeScript 写一个线程/并发安全的滑动窗口限流器核心代码，并简述复杂度。';
   } else if (type === 'chat') {
     promptInput.value = '请用简洁优美的中文介绍一下智能 AI 路由网关对企业多模型治理的价值（150字以内）。';
   } else if (type === 'reasoning') {
@@ -225,26 +225,26 @@ async function sendMessage(): Promise<void> {
     });
 
     const selectedModel = res.headers.get('x-smart-route-model') ?? selectedMode.value;
-    const executedModel = res.headers.get('x-rust-executed-model') ?? selectedModel;
+    const executedModel = res.headers.get('x-llm-executed-model') ?? selectedModel;
     const capsRaw = res.headers.get('x-smart-route-capabilities') ?? '';
     const routeMeta: RouteMeta = {
       stage: res.headers.get('x-smart-route-stage') ?? 'unknown',
       selectedModel,
       executedModel,
       provider:
-        res.headers.get('x-rust-executed-provider') ??
+        res.headers.get('x-llm-executed-provider') ??
         res.headers.get('x-smart-route-provider') ??
         'unknown',
       capabilities: capsRaw ? capsRaw.split(',').filter(Boolean) : [],
       routeLatencyMs: res.headers.get('x-smart-route-latency-ms') ?? '0',
-      upstreamLatencyMs: res.headers.get('x-rust-upstream-latency-ms') ?? '-',
-      fallbackUsed: res.headers.get('x-rust-fallback-used') === 'true',
+      upstreamLatencyMs: res.headers.get('x-llm-upstream-latency-ms') ?? '-',
+      fallbackUsed: res.headers.get('x-llm-fallback-used') === 'true',
       fallbackTier: res.headers.get('x-smart-route-fallback-tier'),
       rule: res.headers.get('x-smart-route-rule')
         ? decodeURIComponent(res.headers.get('x-smart-route-rule')!)
         : null,
       score: res.headers.get('x-smart-route-score'),
-      executedBy: res.headers.get('x-rust-executed-model') ? 'rust-llm-gateway' : 'ts-mock',
+      executedBy: res.headers.get('x-llm-executed-model') ? 'ts-llm-gateway' : 'ts-mock',
     };
     reactiveAssistant.routeMeta = routeMeta;
 
@@ -407,7 +407,7 @@ onMounted(async () => {
             <span class="p-sub">自动命中 qwen4-35b-a3b-mtp</span>
           </button>
           <button type="button" class="preset-btn" @click="applyPreset('coding')">
-            <span class="p-title">💻 Rust 编程代码任务</span>
+            <span class="p-title">💻 TypeScript 编程代码任务</span>
             <span class="p-sub">自动命中 deepseek-flash</span>
           </button>
           <button type="button" class="preset-btn" @click="applyPreset('reasoning')">
@@ -514,7 +514,7 @@ onMounted(async () => {
             </div>
 
             <div v-if="msg.error" class="msg-error">{{ msg.error }}</div>
-            <div v-else-if="msg.loading && !msg.text" class="typing-dots">正在通过 Rust 网关调用上游模型...</div>
+            <div v-else-if="msg.loading && !msg.text" class="typing-dots">正在通过网关调用上游模型...</div>
             <div v-else class="msg-content">{{ msg.text }}</div>
           </div>
         </div>

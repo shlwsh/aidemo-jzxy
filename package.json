@@ -11,8 +11,6 @@
     "restore": "bun scripts/db-backup.ts restore",
     "mygit": "bun scripts/mygit.ts",
     "all": "bun scripts/start-all.ts",
-    "dev:rust": "cargo run -p llm-gateway",
-    "build:rust": "cargo build -p llm-gateway",
     "dev:server": "pnpm --filter @aidemo/gateway-server dev",
     "dev:dashboard": "pnpm --filter @aidemo/dashboard dev",
     "test": "pnpm --filter @aidemo/gateway-server test",
